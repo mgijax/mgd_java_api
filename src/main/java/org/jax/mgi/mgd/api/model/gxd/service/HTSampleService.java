@@ -10,6 +10,7 @@ import org.jax.mgi.mgd.api.model.gxd.dao.GenotypeDAO;
 import org.jax.mgi.mgd.api.model.gxd.dao.HTSampleDAO;
 import org.jax.mgi.mgd.api.model.gxd.dao.TheilerStageDAO;
 import org.jax.mgi.mgd.api.model.gxd.domain.HTSampleDomain;
+import org.jax.mgi.mgd.api.model.gxd.domain.SummaryHTSampleDomain;
 import org.jax.mgi.mgd.api.model.gxd.domain.SlimHTDomain;
 import org.jax.mgi.mgd.api.model.gxd.entities.HTSample;
 import org.jax.mgi.mgd.api.model.gxd.translator.HTSampleTranslator;
@@ -27,6 +28,7 @@ import org.jboss.logging.Logger;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import jakarta.ws.rs.core.Response;
 
 @RequestScoped
 public class HTSampleService extends BaseService<HTSampleDomain> {
@@ -288,6 +290,113 @@ public class HTSampleService extends BaseService<HTSampleDomain> {
 		modified = true;
 		log.info("processHTSample/processing successful");
 		return modified;
+	}
+
+	private String getHTSamplesByTermKeySQL(String search, String key, int offset, int limit, boolean returnCount) {
+		log.info("getHTSamplesByTermKeySQL " + search + " " +key);
+
+		String cmd = "";
+		if (returnCount) {
+			cmd = "select count(*) as total_count from gxd_htsample s ";
+		} else {
+			cmd = "select s._sample_key, ea.accid as experimentid, s.name, s.age, " +
+				    "s._stage_key as stage, et.term as structure, ct.term as celltype, n.note " +
+				"from gxd_htsample s " +
+				"join acc_accession ea on s._experiment_key = ea._object_key  " +
+				"and ea._mgitype_key = 42 and ea.preferred = 1 " +
+				"left join voc_term ct on s._celltype_term_key = ct._term_key " +
+				"join voc_term et on s._emapa_key = et._term_key " +
+				"left join mgi_note n on n._object_key = s._sample_key and n._notetype_key = 1048 ";
+		}
+
+		search = search.toLowerCase();
+		if ("celltype".equals(search)) {
+		    cmd += "where s._celltype_term_key = " + key + " ";
+		} else if ("emapa".equals(search)) {
+		    cmd += "where s._emapa_key = " + key + " ";
+		} else if ("emaps".equals(search)) {
+		    cmd += "join voc_term_emaps es " +
+			"on s._emapa_key = es._emapa_term_key " +
+			"and s._stage_key = es._stage_key " +
+			"and es._term_key = " + key + " ";
+		} else {
+		    throw new RuntimeException("Unknown search type: " + search);
+		}
+
+		if (!returnCount) {
+		    String sort = "structure, stage, experimentid, name";
+		    cmd = addPaginationSQL(cmd, sort, offset, limit);
+		}
+		return cmd;
+	}
+
+
+	@Transactional
+	public SearchResults<SummaryHTSampleDomain> getHTSamplesByTermKey(String search, String key, int offset, int limit) {
+		log.info("getHTSamplesByTermKey: " + search + " " + key);
+		SearchResults<SummaryHTSampleDomain> results = new SearchResults<SummaryHTSampleDomain>();
+		String countCmd = getHTSamplesByTermKeySQL(search, key, 0, 0, true);
+		log.info(countCmd);
+		try {
+			ResultSet rs = sqlExecutor.executeProto(countCmd);
+			while (rs.next()) {
+				results.total_count = rs.getLong("total_count");
+				results.offset = offset;
+				results.limit = limit;
+			}
+			sqlExecutor.cleanup();
+		}
+		catch (Exception e) {
+			e.printStackTrace();
+		}
+
+		String cmd = getHTSamplesByTermKeySQL(search, key, offset, limit, false);
+		log.info(cmd);
+
+		try {
+			ResultSet rs = sqlExecutor.executeProto(cmd);
+			List<SummaryHTSampleDomain> items = new ArrayList<SummaryHTSampleDomain>();
+			while (rs.next()) {
+				SummaryHTSampleDomain domain = new SummaryHTSampleDomain();
+				domain.setSampleKey(rs.getString("_sample_key"));
+				domain.setExperimentID(rs.getString("experimentid"));
+				domain.setName(rs.getString("name"));
+				domain.setAge(rs.getString("age"));
+				domain.setStage(rs.getString("stage"));
+				domain.setStructure(rs.getString("structure"));
+				domain.setCellType(rs.getString("celltype"));
+				domain.setNote(rs.getString("note"));
+				items.add(domain);
+			}
+			results.items = items;
+			sqlExecutor.cleanup();
+		}
+		catch (Exception e) {
+			e.printStackTrace();
+		}
+		return results;
+	}
+
+	@Transactional
+	public Response downloadHTSamplesByTermKey(String search, String key) {
+		String cmd = getHTSamplesByTermKeySQL (search, key, -1, -1, false);
+		return download(cmd, getTsvFileName("getHTSamplesByTermKey", key), new ResultFormatter());
+	}
+
+	public static class ResultFormatter implements TsvFormatter {
+		public String format (ResultSet obj) {
+			String[][] cols = {
+			{"Sample Key",      "_sample_key"},
+			{"Experiment ID",   "experimentid"},
+			{"Sample Age",      "age"},
+			{"Stage",           "stage"},
+			{"Structure",       "structure"},
+			{"Cell Types",      "celltype"},
+			{"Name",            "name"},
+			{"Note",            "note"}
+			};
+			return formatTsvHelper(obj, cols);
+		}
 	}
 
 	@Transactional	

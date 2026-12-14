@@ -1,3 +1,12 @@
+TAG: mgd_java_api-6-0-29-3
+DATE: 12/14/2026
+STAFF: jer
+wts2-1924/sprt-475 develop pwi summaries of HT samples annotated to either EMAPA/S or CL terms
+	added:      src/main/java/org/jax/mgi/mgd/api/model/gxd/domain/SummaryHTSampleDomain.java
+	modified:   src/main/java/org/jax/mgi/mgd/api/model/gxd/controller/HTSampleController.java
+	modified:   src/main/java/org/jax/mgi/mgd/api/model/gxd/service/HTSampleService.java
+
+
 TAG: mgd_java_api-6-0-29-2
 DATE: 08/10/2026
 STAFF: lec
